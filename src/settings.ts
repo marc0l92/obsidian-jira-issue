@@ -9,6 +9,8 @@ const AUTHENTICATION_TYPE_DESCRIPTION = {
     [EAuthenticationTypes.BASIC]: 'Basic Authentication',
     [EAuthenticationTypes.CLOUD]: 'Jira Cloud',
     [EAuthenticationTypes.BEARER_TOKEN]: 'Bearer Token',
+    [EAuthenticationTypes.MTLS]: 'Mutual TLS (Client Certificate)',
+
 }
 
 export const DEFAULT_SETTINGS: IJiraIssueSettings = {
@@ -43,7 +45,13 @@ export const DEFAULT_ACCOUNT: IJiraIssueAccountSettings = {
     alias: 'Default',
     host: 'https://mycompany.atlassian.net',
     authenticationType: EAuthenticationTypes.OPEN,
+    username: '',
     password: '',
+    bareToken: '',
+    clientCertPath: '',
+    clientKeyPath: '',
+    clientKeyPassphrase: '',
+    customCaPath: '',
     priority: 1,
     color: '#000000',
     use2025Api: false,
@@ -52,12 +60,10 @@ export const DEFAULT_ACCOUNT: IJiraIssueAccountSettings = {
         customFieldsIdToName: {},
         customFieldsNameToId: {},
         customFieldsType: {},
-        jqlAutocomplete: {
-            fields: [],
-            functions: {},
-        },
-    },
+        jqlAutocomplete: { fields: [], functions: {} },
+    }
 }
+
 
 function deepCopy(obj: any): any {
     return JSON.parse(JSON.stringify(obj))
@@ -75,13 +81,32 @@ export class JiraIssueSettingTab extends PluginSettingTab {
     }
 
     async loadSettings(): Promise<void> {
-        // Read plugin data and fill new fields with default values
-        Object.assign(SettingsData, DEFAULT_SETTINGS, await this._plugin.loadData())
+        // Read plugin data and apply defaults for missing top-level fields
+        Object.assign(SettingsData, DEFAULT_SETTINGS, await this._plugin.loadData());
+    
+        // Merge defaults into each account + initialize MTLS fields if missing
         for (const i in SettingsData.accounts) {
-            SettingsData.accounts[i] = Object.assign({}, DEFAULT_ACCOUNT, SettingsData.accounts[i])
+            SettingsData.accounts[i] = Object.assign({}, DEFAULT_ACCOUNT, SettingsData.accounts[i]);
+    
+            // Ensure all MTLS fields exist (without touching user values)
+            if (SettingsData.accounts[i].clientCertPath === undefined) {
+                SettingsData.accounts[i].clientCertPath = '';
+            }
+            if (SettingsData.accounts[i].clientKeyPath === undefined) {
+                SettingsData.accounts[i].clientKeyPath = '';
+            }
+            if (SettingsData.accounts[i].clientKeyPassphrase === undefined) {
+                SettingsData.accounts[i].clientKeyPassphrase = '';
+            }
+            if (SettingsData.accounts[i].customCaPath === undefined) {
+                SettingsData.accounts[i].customCaPath = '';
+            }
         }
-        SettingsData.cache = deepCopy(DEFAULT_SETTINGS.cache)
-
+    
+        // Reset global cache container (always rebuilt at runtime)
+        SettingsData.cache = deepCopy(DEFAULT_SETTINGS.cache);
+    
+        // First install or old-version migration
         if (SettingsData.accounts.length === 0 || SettingsData.accounts[0] === null) {
             if (SettingsData.host) {
                 // Legacy credentials migration
@@ -97,16 +122,25 @@ export class JiraIssueSettingTab extends PluginSettingTab {
                         color: DEFAULT_ACCOUNT.color,
                         cache: DEFAULT_ACCOUNT.cache,
                         use2025Api: false,
+    
+                        // MTLS fields for migrated accounts
+                        clientCertPath: '',
+                        clientKeyPath: '',
+                        clientKeyPassphrase: '',
+                        customCaPath: '',
                     }
-                ]
+                ];
             } else {
-                // First installation
-                SettingsData.accounts = [DEFAULT_ACCOUNT]
+                // Fresh installation
+                SettingsData.accounts = [DEFAULT_ACCOUNT];
             }
-            this.saveSettings()
+    
+            await this.saveSettings();
         }
-        this.accountsConflictsFix()
+    
+        this.accountsConflictsFix();
     }
+    
 
     async saveSettings() {
         const settingsToStore: IJiraIssueSettings = Object.assign({}, SettingsData, {
@@ -114,8 +148,13 @@ export class JiraIssueSettingTab extends PluginSettingTab {
             cache: DEFAULT_SETTINGS.cache, jqlAutocomplete: null, customFieldsIdToName: null, customFieldsNameToId: null, statusColorCache: null
         })
         // Account cache settings cleanup
-        settingsToStore.accounts.forEach(account => account.cache = DEFAULT_ACCOUNT.cache)
-        // Delete old properties
+        settingsToStore.accounts.forEach(account => {
+            account.cache = DEFAULT_ACCOUNT.cache;
+        
+            if (account.customCaPath === undefined) {
+                account.customCaPath = '';
+            }
+        });        // Delete old properties
         delete (settingsToStore as any)['darkMode']
         delete (settingsToStore as any)['host']
         delete (settingsToStore as any)['authenticationType']
@@ -230,6 +269,7 @@ export class JiraIssueSettingTab extends PluginSettingTab {
     displayModifyAccountPage(prevAccount: IJiraIssueAccountSettings, newAccount: IJiraIssueAccountSettings = null) {
         if (!newAccount) newAccount = Object.assign({}, prevAccount)
         const { containerEl } = this
+        const plugin = this._plugin;
         containerEl.empty()
         containerEl.createEl('h3', { text: 'Modify account' })
 
@@ -250,99 +290,142 @@ export class JiraIssueSettingTab extends PluginSettingTab {
                 .setValue(newAccount.host)
                 .onChange(async value => {
                     newAccount.host = value
-                }))
-        new Setting(containerEl)
-            .setName('Authentication type')
-            .setDesc('Select how the plugin should authenticate in your Jira server.')
-            .addDropdown(dropdown => dropdown
-                .addOptions(AUTHENTICATION_TYPE_DESCRIPTION)
-                .setValue(newAccount.authenticationType)
-                .onChange(async value => {
-                    newAccount.authenticationType = value as EAuthenticationTypes
-                    this._showPassword = false
-                    // Force refresh
-                    this.displayModifyAccountPage(prevAccount, newAccount)
-                }))
-        if (newAccount.authenticationType === EAuthenticationTypes.BASIC) {
-            new Setting(containerEl)
-                .setName('Username')
-                .setDesc('Username to access your Jira Server account using HTTP basic authentication.')
-                .addText(text => text
-                    // .setPlaceholder('')
-                    .setValue(newAccount.username)
+                }))            
+                // Authentication type selector
+                new Setting(containerEl)
+                .setName('Authentication type')
+                .setDesc('Select how the plugin should authenticate in your Jira server.')
+                .addDropdown(dropdown => dropdown
+                    .addOptions(AUTHENTICATION_TYPE_DESCRIPTION)
+                    .setValue(newAccount.authenticationType)
                     .onChange(async value => {
-                        newAccount.username = value
-                    }))
-            new Setting(containerEl)
-                .setName('Password')
-                .setDesc('Password to access your Jira Server account using HTTP basic authentication.')
-                .addText(text => text
-                    // .setPlaceholder('')
-                    .setValue(newAccount.password)
-                    .onChange(async value => {
-                        newAccount.password = value
-                    }).inputEl.setAttr('type', this._showPassword ? 'text' : 'password'))
-                .addExtraButton(button => button
-                    .setIcon(this._showPassword ? 'jira-issue-hidden' : 'jira-issue-visible')
-                    .setTooltip(this._showPassword ? 'Hide password' : 'Show password')
-                    .onClick(async () => {
-                        this._showPassword = !this._showPassword
-                        // Force refresh
-                        this.displayModifyAccountPage(prevAccount, newAccount)
-                    }))
-        } else if (newAccount.authenticationType === EAuthenticationTypes.CLOUD) {
-            new Setting(containerEl)
-                .setName('Email')
-                .setDesc('Email of your Jira Cloud account.')
-                .addText(text => text
-                    // .setPlaceholder('')
-                    .setValue(newAccount.username)
-                    .onChange(async value => {
-                        newAccount.username = value
-                    }))
-            const apiTokenDescription = new Setting(containerEl)
-                .setName('API Token')
-                .addText(text => text
-                    // .setPlaceholder('')
-                    .setValue(newAccount.password)
-                    .onChange(async value => {
-                        newAccount.password = value
-                    }).inputEl.setAttr('type', this._showPassword ? 'text' : 'password'))
-                .addExtraButton(button => button
-                    .setIcon(this._showPassword ? 'jira-issue-hidden' : 'jira-issue-visible')
-                    .setTooltip(this._showPassword ? 'Hide password' : 'Show password')
-                    .onClick(async () => {
-                        this._showPassword = !this._showPassword
-                        // Force refresh
-                        this.displayModifyAccountPage(prevAccount, newAccount)
-                    }))
-                .descEl
-            apiTokenDescription.appendText('API token of your Jira Cloud account (')
-            apiTokenDescription
-                .appendChild(createEl('a', {
+                        newAccount.authenticationType = value as EAuthenticationTypes;
+                        this._showPassword = false;
+                        // Force refresh UI
+                        this.displayModifyAccountPage(prevAccount, newAccount);
+                    }));
+    
+            // BASIC AUTH
+            if (newAccount.authenticationType === EAuthenticationTypes.BASIC) {
+                new Setting(containerEl)
+                    .setName('Username')
+                    .setDesc('Username for Jira basic auth.')
+                    .addText(text => text
+                        .setValue(newAccount.username)
+                        .onChange(v => newAccount.username = v));
+    
+                new Setting(containerEl)
+                    .setName('Password')
+                    .setDesc('Password for Jira basic auth.')
+                    .addText(text => text
+                        .setValue(newAccount.password)
+                        .onChange(v => newAccount.password = v)
+                        .inputEl.setAttr('type', this._showPassword ? 'text' : 'password'))
+                    .addExtraButton(button => button
+                        .setIcon(this._showPassword ? 'jira-issue-hidden' : 'jira-issue-visible')
+                        .setTooltip(this._showPassword ? 'Hide password' : 'Show password')
+                        .onClick(() => {
+                            this._showPassword = !this._showPassword;
+                            this.displayModifyAccountPage(prevAccount, newAccount);
+                        }));
+    
+            // CLOUD AUTH
+            } else if (newAccount.authenticationType === EAuthenticationTypes.CLOUD) {
+                new Setting(containerEl)
+                    .setName('Email')
+                    .setDesc('Email for Jira Cloud')
+                    .addText(text => text
+                        .setValue(newAccount.username)
+                        .onChange(v => newAccount.username = v));
+    
+                const apiTokenDescription = new Setting(containerEl)
+                    .setName('API Token')
+                    .addText(text => text
+                        .setValue(newAccount.password)
+                        .onChange(v => newAccount.password = v)
+                        .inputEl.setAttr('type', this._showPassword ? 'text' : 'password'))
+                    .addExtraButton(button => button
+                        .setIcon(this._showPassword ? 'jira-issue-hidden' : 'jira-issue-visible')
+                        .setTooltip(this._showPassword ? 'Hide password' : 'Show password')
+                        .onClick(() => {
+                            this._showPassword = !this._showPassword;
+                            this.displayModifyAccountPage(prevAccount, newAccount);
+                        }))
+                    .descEl;
+    
+                apiTokenDescription.appendText('API token of your Jira Cloud account (');
+                apiTokenDescription.appendChild(createEl('a', {
                     text: 'Official Documentation',
                     href: 'https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/'
-                }))
-            apiTokenDescription.appendText(').')
-        } else if (newAccount.authenticationType === EAuthenticationTypes.BEARER_TOKEN) {
-            new Setting(containerEl)
-                .setName('Bearer token')
-                .setDesc('Token to access your Jira account using OAuth3 Bearer token authentication.')
-                .addText(text => text
-                    // .setPlaceholder('')
-                    .setValue(newAccount.bareToken)
-                    .onChange(async value => {
-                        newAccount.bareToken = value
-                    }).inputEl.setAttr('type', this._showPassword ? 'text' : 'password'))
-                .addExtraButton(button => button
-                    .setIcon(this._showPassword ? 'jira-issue-hidden' : 'jira-issue-visible')
-                    .setTooltip(this._showPassword ? 'Hide password' : 'Show password')
-                    .onClick(async () => {
-                        this._showPassword = !this._showPassword
-                        // Force refresh
-                        this.displayModifyAccountPage(prevAccount, newAccount)
-                    }))
-        }
+                }));
+                apiTokenDescription.appendText(').');
+    
+            // BEARER TOKEN AUTH
+            } else if (newAccount.authenticationType === EAuthenticationTypes.BEARER_TOKEN) {
+                new Setting(containerEl)
+                    .setName('Bearer token')
+                    .setDesc('OAuth bearer token.')
+                    .addText(text => text
+                        .setValue(newAccount.bareToken)
+                        .onChange(v => newAccount.bareToken = v)
+                        .inputEl.setAttr('type', this._showPassword ? 'text' : 'password'))
+                    .addExtraButton(button => button
+                        .setIcon(this._showPassword ? 'jira-issue-hidden' : 'jira-issue-visible')
+                        .setTooltip(this._showPassword ? 'Hide token' : 'Show token')
+                        .onClick(() => {
+                            this._showPassword = !this._showPassword;
+                            this.displayModifyAccountPage(prevAccount, newAccount);
+                        }));
+    
+            // MUTUAL TLS AUTH
+            } else if (newAccount.authenticationType === EAuthenticationTypes.MTLS) {
+
+                new Setting(containerEl)
+                    .setName("Client Certificate (.crt/.pem)")
+                    .setDesc("Path to the client certificate used for mutual TLS authentication.")
+                    .addText(text => text
+                        .setPlaceholder("/path/to/.crt")
+                        .setValue(newAccount.clientCertPath || "")
+                        .onChange(value => {
+                            newAccount.clientCertPath = value.trim();
+                        })
+                    );
+            
+                new Setting(containerEl)
+                    .setName("Client Private Key (.key)")
+                    .setDesc("Path to the private key used for mutual TLS authentication.")
+                    .addText(text => text
+                        .setPlaceholder("/path/to/.key")
+                        .setValue(newAccount.clientKeyPath || "")
+                        .onChange(value => {
+                            newAccount.clientKeyPath = value.trim();
+                        })
+                    );
+            
+                new Setting(containerEl)
+                    .setName("Client Key Passphrase")
+                    .setDesc("Leave blank if your private key is unencrypted.")
+                    .addText(text => text
+                        .setPlaceholder("optional")
+                        .setValue(newAccount.clientKeyPassphrase || "")
+                        .onChange(value => {
+                            newAccount.clientKeyPassphrase = value;
+                        })
+                    );
+            
+                new Setting(containerEl)
+                    .setName("Custom CA Certificate")
+                    .setDesc("Optional: CA bundle used to validate the server certificate.")
+                    .addText(text => text
+                        .setPlaceholder("/path/to/ca.crt")
+                        .setValue(newAccount.customCaPath || "")
+                        .onChange(value => {
+                            newAccount.customCaPath = value.trim();
+                        })
+                    );
+            }
+        
+
         new Setting(containerEl)
             .setName('Priority')
             .setDesc('Accounts search priority.')

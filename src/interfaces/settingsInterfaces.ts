@@ -5,6 +5,7 @@ export enum EAuthenticationTypes {
     BASIC = 'BASIC',
     CLOUD = 'CLOUD',
     BEARER_TOKEN = 'BEARER_TOKEN',
+    MTLS = 'MTLS',
 }
 export enum EColorSchema {
     FOLLOW_OBSIDIAN = 'FOLLOW_OBSIDIAN',
@@ -57,6 +58,7 @@ export interface IJiraIssueAccountSettings {
     priority: number
     color: string
     use2025Api: boolean
+    customCaPath?: string
     cache: {
         statusColor: Record<string, string>
         customFieldsIdToName: Record<string, string>
@@ -70,6 +72,7 @@ export interface IJiraIssueAccountSettings {
         }
     }
 }
+
 
 export enum ESearchResultsRenderingTypes {
     TABLE = 'TABLE',
