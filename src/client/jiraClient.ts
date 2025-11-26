@@ -1,7 +1,9 @@
-import { Platform, requestUrl, RequestUrlParam, RequestUrlResponse } from 'obsidian'
+import { Platform } from 'obsidian'
 import { AVATAR_RESOLUTION, EAuthenticationTypes, IJiraIssueAccountSettings } from '../interfaces/settingsInterfaces'
 import { ESprintState, IJiraAutocompleteField, IJiraBoard, IJiraDevStatus, IJiraField, IJiraIssue, IJiraSearchResults, IJiraSprint, IJiraStatus, IJiraUser } from '../interfaces/issueInterfaces'
 import { SettingsData } from "../settings"
+import https from 'https'
+import fs from 'fs'
 
 interface RequestOptions {
     method: string
@@ -11,49 +13,126 @@ interface RequestOptions {
     queryParameters2025?: URLSearchParams
     account?: IJiraIssueAccountSettings
     noBasePath?: boolean
+    body?: any
 }
 
-function getMimeType(imageBuffer: ArrayBuffer): string {
-    const imageBufferUint8 = new Uint8Array(imageBuffer.slice(0, 4))
-    const bytes: string[] = []
-    imageBufferUint8.forEach((byte) => {
-        bytes.push(byte.toString(16))
-    })
-    const hex = bytes.join('').toUpperCase()
+function createHttpsAgent(account: IJiraIssueAccountSettings): https.Agent {
+
+    // Non-MTLS accounts: standard HTTPS agent
+    if (account.authenticationType !== EAuthenticationTypes.MTLS) {
+        return new https.Agent({
+            rejectUnauthorized: true,
+            minVersion: "TLSv1.2",
+        });
+    }
+
+    let ca: Buffer | undefined;
+    let cert: Buffer | undefined;
+    let key: Buffer | undefined;
+
+    // Load CA certificate (optional)
+    try {
+        if (account.customCaPath?.trim()) {
+            ca = fs.readFileSync(account.customCaPath.trim());
+        }
+    } catch (err) {
+        console.error("Failed loading CA:", err);
+    }
+
+    // Load client certificate
+    try {
+        if (account.clientCertPath?.trim()) {
+            cert = fs.readFileSync(account.clientCertPath.trim());
+        }
+    } catch (err) {
+        console.error("Failed loading client cert:", err);
+    }
+
+    // Load client key
+    try {
+        if (account.clientKeyPath?.trim()) {
+            key = fs.readFileSync(account.clientKeyPath.trim());
+        }
+    } catch (err) {
+        console.error("Failed loading client key:", err);
+    }
+
+    // Return secure MTLS agent
+    return new https.Agent({
+        ca,
+        cert,
+        key,
+        passphrase: account.clientKeyPassphrase || undefined,
+        requestCert: true,
+        rejectUnauthorized: true,
+        minVersion: "TLSv1.2",
+    });
+}
+
+
+function getMimeType(imageBuffer: ArrayBuffer | Buffer): string {
+    // Convert Node Buffer → Uint8Array
+    let bytes: Uint8Array;
+
+    if (imageBuffer instanceof Buffer) {
+        bytes = imageBuffer.subarray(0, 4);
+    } else {
+        bytes = new Uint8Array(imageBuffer.slice(0, 4));
+    }
+
+    const hex = Array.from(bytes)
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+
     switch (hex) {
         case '89504E47':
-            return 'image/png'
+            return 'image/png';
         case '47494638':
-            return 'image/gif'
+            return 'image/gif';
         case 'FFD8FFDB':
         case 'FFD8FFE0':
         case 'FFD8FFE1':
-            return 'image/jpeg'
+            return 'image/jpeg';
         case '3C737667':
         case '3C3F786D':
-            return 'image/svg+xml'
+            return 'image/svg+xml';
         default:
-            SettingsData.logImagesFetch && console.error('Image mimeType not found:', hex)
-            return null
+            SettingsData.logImagesFetch && console.error('Image mimeType not found:', hex);
+            return null;
     }
 }
 
-function bufferBase64Encode(b: ArrayBuffer) {
-    const a = new Uint8Array(b)
-    if (Platform.isMobileApp) {
-        return btoa(String.fromCharCode(...a))
+
+function bufferBase64Encode(b: ArrayBuffer | Buffer) {
+    let buf: Buffer;
+
+    if (b instanceof Buffer) {
+        buf = b;
     } else {
-        return Buffer.from(a).toString('base64')
+        buf = Buffer.from(new Uint8Array(b));
     }
+
+    // Mobile uses btoa
+    if (Platform.isMobileApp) {
+        return btoa(buf.toString("binary"));
+    }
+
+    // Desktop uses native base64
+    return buf.toString("base64");
 }
+
 
 function base64Encode(s: string) {
     if (Platform.isMobileApp) {
-        return btoa(s)
-    } else {
-        return Buffer.from(s).toString('base64')
+        // Mobile will not have Buffer
+        return btoa(unescape(encodeURIComponent(s)));
     }
+
+    // Desktop (Node) — safe UTF-8 base64
+    return Buffer.from(s, 'utf8').toString('base64');
 }
+
 
 function buildUrl(host: string, requestOptions: RequestOptions, use2025Api: boolean): string {
     const basePath = requestOptions.noBasePath ? '' : SettingsData.apiBasePath
@@ -85,16 +164,19 @@ function buildHeaders(account: IJiraIssueAccountSettings): Record<string, string
     return requestHeaders
 }
 
-function isJsonResponse(response: RequestUrlResponse): boolean {
-    return response.headers && response.headers['content-type'] && response.headers['content-type'].includes('json') && response.json !== undefined
+function isJsonResponse(response: any): boolean {
+    const ct = response?.headers?.['content-type'];
+    return typeof ct === 'string' && ct.includes('json') && response.json !== undefined;
 }
 
-function isTextResponse(response: RequestUrlResponse): boolean {
-    return response.headers && response.headers['content-type'] && response.headers['content-type'].includes('text') && response.text !== undefined
+function isTextResponse(response: any): boolean {
+    const ct = response?.headers?.['content-type'];
+    return typeof ct === 'string' && ct.includes('text') && response.text !== undefined;
 }
+
 
 async function sendRequest(requestOptions: RequestOptions): Promise<any> {
-    let response: RequestUrlResponse
+    let response: any
     if (requestOptions.account) {
         response = await sendRequestWithAccount(requestOptions.account, requestOptions)
 
@@ -120,46 +202,119 @@ async function sendRequest(requestOptions: RequestOptions): Promise<any> {
         let errorMsg
         switch (response.status) {
             case 400:
-                throw new Error(`Bad Request: The query is not valid`)
+                throw new Error(`Bad Request: The query is not valid`);
             case 401:
-                throw new Error(`Unauthorized: Please check your authentication credentials`)
+                throw new Error(`Unauthorized: Please check your authentication credentials`);
             case 403:
-                throw new Error(`Forbidden: You don't have permission to access this resource. Check your API token permissions and Jira project access.`)
+                throw new Error(`Forbidden: You don't have permission to access this resource. Check your API token permissions and Jira project access.`);
             case 404:
-                throw new Error(`Not Found: Issue does not exist`)
+                throw new Error(`Not Found: Issue does not exist`);
             case 410:
-                throw new Error(`Missing API: Activate the 2025 search api in the Jira Issue account settings`)
+                throw new Error(`Missing API: Activate the 2025 search api in the Jira Issue account settings`);
+        
             default:
-                if (isJsonResponse(response) && response.json.message) {
-                    errorMsg = response.json.message
-                } else if (isTextResponse(response) && response.text.contains('<title>Log in')) {
-                    errorMsg = 'Login required'
+                // JSON error format from Jira
+                if (isJsonResponse(response) && response.json?.message) {
+                    errorMsg = response.json.message;
+        
+                // HTML login pages returned instead of JSON
+                } else if (isTextResponse(response)) {
+                    const lower = response.text.toLowerCase();
+        
+                    if (
+                        lower.includes('<title>log in') ||
+                        lower.includes('<title>login') ||
+                        lower.includes('atlassian account') ||
+                        lower.includes('auth') ||
+                        lower.includes('signin') ||
+                        lower.includes('sign in')
+                    ) {
+                        errorMsg = 'Login required';
+                    } else {
+                        errorMsg = `HTTP ${response.status}`;
+                    }
+        
                 } else {
-                    errorMsg = `HTTP ${response.status}`
+                    errorMsg = `HTTP ${response.status}`;
                 }
-                throw new Error(`Jira API ${response.status} Error: ${errorMsg}`)
+        
+                throw new Error(`Jira API ${response.status} Error: ${errorMsg}`);
         }
+        
     } else {
         throw new Error(response as any)
     }
 }
 
-async function sendRequestWithAccount(account: IJiraIssueAccountSettings, requestOptions: RequestOptions): Promise<RequestUrlResponse> {
-    let response
-    const requestUrlParam: RequestUrlParam = {
-        method: requestOptions.method,
-        url: buildUrl(account.host, requestOptions, account.use2025Api),
-        headers: buildHeaders(account),
-        contentType: 'application/json',
-    }
-    try {
-        response = await requestUrl(requestUrlParam)
-        SettingsData.logRequestsResponses && console.info('JiraIssue:Fetch:', { request: requestUrlParam, response })
-    } catch (errorResponse) {
-        SettingsData.logRequestsResponses && console.warn('JiraIssue:Fetch:', { request: requestUrlParam, response: errorResponse })
-        response = errorResponse
-    }
-    return response
+async function sendRequestWithAccount(account: IJiraIssueAccountSettings, requestOptions: RequestOptions): Promise<any> {
+    return new Promise((resolve, reject) => {
+        const urlString = buildUrl(account.host, requestOptions, account.use2025Api);
+        const urlObj = new URL(urlString);
+
+        const agent = createHttpsAgent(account);
+
+        const req = https.request({
+            hostname: urlObj.hostname,
+            port: urlObj.port || 443,
+            path: urlObj.pathname + urlObj.search,
+            method: requestOptions.method,
+        
+            servername: urlObj.hostname,
+            agent: agent,
+        }, (res) => {
+        
+            let data: Uint8Array[] = [];
+
+            res.on('data', chunk => data.push(chunk));
+
+            res.on('end', () => {
+                const buffer = Buffer.concat(data);
+                const text = buffer.toString("utf-8");
+
+                // Build a response object that looks like Obsidian's requestUrl
+                const response = {
+                    status: res.statusCode,
+                    headers: Object.fromEntries(
+                        Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(',') : v])
+                    ),
+                    text: text,
+                    json: (() => {
+                        try { return JSON.parse(text); }
+                        catch { return undefined; }
+                    })(),
+                    arrayBuffer: buffer,
+                };
+                // If for some reason you need debugging added for RAW server response,  here you go. 
+                //console.log("MTLS RESPONSE RAW:", res.statusCode, text);   
+                resolve(response);
+            });
+        });
+
+        req.on('error', (e) => {
+            reject(e);
+        });
+
+        let requestBody: Buffer | null = null;
+
+        if (requestOptions.body !== undefined && requestOptions.body !== null) {
+            if (typeof requestOptions.body === "string") {
+                requestBody = Buffer.from(requestOptions.body, "utf8");
+            } else if (requestOptions.body instanceof Buffer) {
+                requestBody = requestOptions.body;
+            } else {
+                // Assume JSON object
+                const json = JSON.stringify(requestOptions.body);
+                requestBody = Buffer.from(json, "utf8");
+                req.setHeader("Content-Type", "application/json");
+            }
+        
+            req.setHeader("Content-Length", requestBody.length);
+            req.write(requestBody);
+        }
+        
+        req.end();
+        
+    });
 }
 
 async function preFetchImage(account: IJiraIssueAccountSettings, url: string): Promise<string> {
@@ -168,19 +323,52 @@ async function preFetchImage(account: IJiraIssueAccountSettings, url: string): P
         return url
     }
 
-    const options = {
-        url: url,
-        method: 'GET',
-        headers: buildHeaders(account),
-    }
-    let response: RequestUrlResponse
+
+    let response: any;
     try {
-        response = await requestUrl(options)
-        SettingsData.logImagesFetch && console.info('JiraIssue:FetchImage:', { request: options, response })
+        const agent = createHttpsAgent(account);
+        const urlObj = new URL(url);
+    
+        response = await new Promise((resolve, reject) => {
+            const req = https.request(
+                {
+                    hostname: urlObj.hostname,
+                    port: urlObj.port || 443,
+                    path: urlObj.pathname + urlObj.search,
+                    method: "GET",
+                    headers: buildHeaders(account),
+                    agent: agent,
+                },
+                (res) => {
+                    let chunks: Buffer[] = [];
+    
+                    res.on("data", (chunk) => chunks.push(chunk));
+    
+                    res.on("end", () => {
+                        const buffer = Buffer.concat(chunks);
+    
+                        resolve({
+                            status: res.statusCode,
+                            headers: res.headers,
+                            arrayBuffer: buffer,
+                            text: buffer.toString("utf8"),
+                        });
+                    });
+                }
+            );
+    
+            req.on("error", reject);
+            req.end();
+        });
+    
+        SettingsData.logImagesFetch &&
+            console.info("JiraIssue:HTTPSFetchImage:", { url, response });
     } catch (errorResponse) {
-        SettingsData.logImagesFetch && console.warn('JiraIssue:FetchImage:', { request: options, response: errorResponse })
-        response = errorResponse
+        SettingsData.logImagesFetch &&
+            console.warn("JiraIssue:HTTPSFetchImage error:", { url, errorResponse });
+        response = errorResponse;
     }
+    
 
     if (response.status === 200) {
         const mimeType = getMimeType(response.arrayBuffer)
@@ -209,6 +397,19 @@ async function fetchIssueImages(issue: IJiraIssue) {
 }
 
 export default {
+
+    async request(
+        method: string,
+        path: string,
+        options: { body?: any, account?: IJiraIssueAccountSettings } = {}
+    ): Promise<any> {
+        return await sendRequest({
+            method: method,
+            path: path,
+            body: options.body ?? null,
+            account: options.account ?? null,
+        });
+    },
 
     async getIssue(issueKey: string, options: { fields?: string[], account?: IJiraIssueAccountSettings } = {}): Promise<IJiraIssue> {
         const opt = {
@@ -280,33 +481,60 @@ export default {
     },
 
     async updateCustomFieldsCache(): Promise<void> {
-        SettingsData.cache.columns = []
+        SettingsData.cache.columns = [];
+    
         for (const account of SettingsData.accounts) {
+    
+            if (account.authenticationType === EAuthenticationTypes.MTLS) {
+                console.warn(
+                    `JiraIssue: Skipping /field metadata fetch for MTLS account "${account.alias}".`
+                );
+                continue;
+            }
+    
             try {
-                const response = await sendRequest(
-                    {
-                        method: 'GET',
-                        path: `/field`,
-                        account: account,
-                    }
-                ) as IJiraField[]
-                account.cache.customFieldsIdToName = {}
-                account.cache.customFieldsNameToId = {}
-                account.cache.customFieldsType = {}
-                for (const i in response) {
-                    const field = response[i]
+                const response = await sendRequest({
+                    method: 'GET',
+                    path: `/field`,
+                    account: account,
+                });
+    
+                if (!Array.isArray(response)) {
+                    console.warn(
+                        `JiraIssue: /field did not return an array for account "${account.alias}", skipping.`
+                    );
+                    continue;
+                }
+    
+                account.cache.customFieldsIdToName = {};
+                account.cache.customFieldsNameToId = {};
+                account.cache.customFieldsType = {};
+    
+                for (const field of response) {
                     if (field.custom && field.schema && field.schema.customId) {
-                        account.cache.customFieldsIdToName[field.schema.customId] = field.name
-                        account.cache.customFieldsNameToId[field.name] = field.schema.customId.toString()
-                        account.cache.customFieldsType[field.schema.customId] = field.schema
-                        SettingsData.cache.columns.push(field.schema.customId.toString(), field.name.toUpperCase())
+                        account.cache.customFieldsIdToName[field.schema.customId] = field.name;
+                        account.cache.customFieldsNameToId[field.name] =
+                            field.schema.customId.toString();
+                        account.cache.customFieldsType[field.schema.customId] = field.schema;
+    
+                        SettingsData.cache.columns.push(
+                            field.schema.customId.toString(),
+                            field.name.toUpperCase()
+                        );
                     }
                 }
+    
             } catch (e) {
-                console.error('Error while retrieving custom fields list of account:', account.alias, e)
+                console.error(
+                    'JiraIssue: Error retrieving custom fields for account:',
+                    account.alias,
+                    e
+                );
             }
         }
     },
+    
+
 
     // async updateJQLAutoCompleteCache(): Promise<void> {
     // const response = await sendRequest(
