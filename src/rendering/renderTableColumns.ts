@@ -1,10 +1,12 @@
-import { setIcon, TFile } from "obsidian"
+import { setIcon, TFile, Notice } from "obsidian"
 import { IJiraDevStatus, IJiraIssue } from "../interfaces/issueInterfaces"
 import RC, { JIRA_STATUS_COLOR_MAP, JIRA_STATUS_COLOR_MAP_BY_NAME } from "./renderingCommon"
 import * as jsonpath from 'jsonpath'
 import ObjectsCache from "../objectsCache"
 import JiraClient from "../client/jiraClient"
 import { AVATAR_RESOLUTION, ESearchColumnsTypes, ISearchColumn } from "../interfaces/settingsInterfaces"
+import { SettingsData } from "../settings"
+import { formatIssueForClipboard, formatIssueForClipboardHtml } from "../utils"
 
 const DESCRIPTION_COMPACT_MAX_LENGTH = 20
 
@@ -303,6 +305,23 @@ export const renderTableColumn = async (columns: ISearchColumn[], issue: IJiraIs
                     createSpan({ parent: cell, title: 'No data available', text: '-' })
                 }
                 break
+            case ESearchColumnsTypes.COPY_TO_CLIPBOARD: {
+                const copyCell = createEl('td', { parent: row })
+                const buttonText = column.compact
+                    ? (SettingsData.clipboardSettings.buttonDisplay || '📋')
+                    : (column.extra || SettingsData.clipboardSettings.buttonDisplay || '📋')
+                const copyButton = createEl('button', {
+                    cls: 'clipboard-copy-button',
+                    text: buttonText,
+                    title: 'Copy',
+                    parent: copyCell
+                })
+                copyButton.addEventListener('click', async (event) => {
+                    event.preventDefault()
+                    await copyIssueToClipboard(issue, copyButton)
+                })
+                break
+            }
         }
     }
 }
@@ -337,4 +356,40 @@ function renderCustomField(issue: IJiraIssue, customField: string): string {
         return value.toString()
     }
     return JSON.stringify(value)
+}
+
+async function copyIssueToClipboard(issue: IJiraIssue, button: HTMLElement): Promise<void> {
+    if (!SettingsData.clipboardSettings.enabled) {
+        return
+    }
+
+    try {
+        const plainText = formatIssueForClipboard(issue, SettingsData.clipboardSettings.copyFormat)
+
+        if (SettingsData.clipboardSettings.includeHtml) {
+            const htmlText = formatIssueForClipboardHtml(issue, SettingsData.clipboardSettings.copyFormat)
+
+            // Use the modern clipboard API with HTML support
+            const clipboardItem = new ClipboardItem({
+                'text/plain': new Blob([plainText], { type: 'text/plain' }),
+                'text/html': new Blob([htmlText], { type: 'text/html' })
+            })
+            await navigator.clipboard.write([clipboardItem])
+        } else {
+            // Simple text copy
+            await navigator.clipboard.writeText(plainText)
+        }
+
+        // Brief visual feedback
+        const originalText = button.getText()
+        button.setText('✓')
+        button.addClass('clipboard-copied')
+        setTimeout(() => {
+            button.setText(originalText)
+            button.removeClass('clipboard-copied')
+        }, 1000)
+    } catch (error) {
+        console.error('Failed to copy to clipboard:', error)
+        new Notice('Failed to copy to clipboard')
+    }
 }
