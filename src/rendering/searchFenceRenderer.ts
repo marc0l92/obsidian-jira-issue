@@ -6,8 +6,17 @@ import { renderTableColumn } from "./renderTableColumns"
 import { SearchView } from "../searchView"
 import { SettingsData } from "../settings"
 import RC from "./renderingCommon"
-import { ESearchColumnsTypes, ESearchResultsRenderingTypes, IJiraIssueAccountSettings, SEARCH_COLUMNS_DESCRIPTION } from "../interfaces/settingsInterfaces"
+import { ESearchColumnsTypes, ESearchResultsRenderingTypes, IJiraIssueAccountSettings, SEARCH_COLUMNS_DESCRIPTION, ISearchColumn } from "../interfaces/settingsInterfaces"
 
+function getVisibleColumns(columns: ISearchColumn[]): ISearchColumn[] {
+    return columns.filter(column => {
+        // Hide COPY_TO_CLIPBOARD column if the feature is disabled
+        if (column.type === ESearchColumnsTypes.COPY_TO_CLIPBOARD && !SettingsData.clipboardSettings.enabled) {
+            return false
+        }
+        return true
+    })
+}
 
 async function renderSearchResults(rootEl: HTMLElement, searchView: SearchView, searchResults: IJiraSearchResults): Promise<void> {
     searchView.account = searchResults.account
@@ -32,7 +41,8 @@ function renderSearchResultsTableHeader(table: HTMLElement, searchView: SearchVi
         parent:
             createEl('thead', { attr: { style: getAccountBandStyle(searchView.account) }, parent: table })
     })
-    const columns = searchView.columns.length > 0 ? searchView.columns : SettingsData.searchColumns
+    const allColumns = searchView.columns.length > 0 ? searchView.columns : SettingsData.searchColumns
+    const columns = getVisibleColumns(allColumns)
     for (const column of columns) {
         let name = SEARCH_COLUMNS_DESCRIPTION[column.type]
         // Frontmatter
@@ -60,7 +70,8 @@ async function renderSearchResultsTableBody(table: HTMLElement, searchView: Sear
     for (let issue of searchResults.issues) {
         issue = toDefaultedIssue(issue)
         const row = createEl('tr', { parent: tbody })
-        const columns = searchView.columns.length > 0 ? searchView.columns : SettingsData.searchColumns
+        const allColumns = searchView.columns.length > 0 ? searchView.columns : SettingsData.searchColumns
+        const columns = getVisibleColumns(allColumns)
         await renderTableColumn(columns, issue, row)
     }
 }

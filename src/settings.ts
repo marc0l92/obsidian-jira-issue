@@ -35,6 +35,12 @@ export const DEFAULT_SETTINGS: IJiraIssueSettings = {
         { type: ESearchColumnsTypes.PRIORITY, compact: true },
         { type: ESearchColumnsTypes.STATUS, compact: false },
     ],
+    clipboardSettings: {
+        enabled: true,
+        buttonDisplay: '📋',
+        copyFormat: '{key}: {summary}',
+        includeHtml: false,
+    },
     logRequestsResponses: false,
     logImagesFetch: false,
 }
@@ -495,6 +501,79 @@ export class JiraIssueSettingTab extends PluginSettingTab {
                 .setValue(SettingsData.showJiraLink)
                 .onChange(async value => {
                     SettingsData.showJiraLink = value
+                    await this.saveSettings()
+                }))
+
+        containerEl.createEl('h4', { text: 'Copy to Clipboard' })
+
+        new Setting(containerEl)
+            .setName('Enable copy to clipboard column')
+            .setDesc('Show a clickable column in search results that copies issue information to the clipboard.')
+            .addToggle(toggle => toggle
+                .setValue(SettingsData.clipboardSettings.enabled)
+                .onChange(async value => {
+                    SettingsData.clipboardSettings.enabled = value
+                    await this.saveSettings()
+                }))
+
+        new Setting(containerEl)
+            .setName('Button display')
+            .setDesc('Text or emoji to display in the clipboard column. Common options: 📋, 📄, 🔗, Copy, or any custom text.')
+            .addText(text => text
+                .setPlaceholder('📋')
+                .setValue(SettingsData.clipboardSettings.buttonDisplay)
+                .onChange(async value => {
+                    SettingsData.clipboardSettings.buttonDisplay = value || '📋'
+                    await this.saveSettings()
+                }))
+
+        const copyFormatDesc = document.createDocumentFragment()
+        copyFormatDesc.appendText('Template for the copied text. Available placeholders: ')
+        copyFormatDesc.createEl('code', { text: '{key}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{summary}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{description}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{status}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{assignee}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{reporter}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{priority}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{type}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{url}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{created}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{updated}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{labels}' })
+        copyFormatDesc.appendText(', ')
+        copyFormatDesc.createEl('code', { text: '{project}' })
+        copyFormatDesc.appendText('.')
+
+        new Setting(containerEl)
+            .setName('Copy format template')
+            .setDesc(copyFormatDesc)
+            .addTextArea(text => text
+                .setPlaceholder('{key}: {summary}')
+                .setValue(SettingsData.clipboardSettings.copyFormat)
+                .onChange(async value => {
+                    SettingsData.clipboardSettings.copyFormat = value || '{key}: {summary}'
+                    await this.saveSettings()
+                }).inputEl.rows = 3)
+
+        new Setting(containerEl)
+            .setName('Include HTML formatting')
+            .setDesc('Copy rich HTML content to clipboard in addition to plain text. This includes clickable links and formatting.')
+            .addToggle(toggle => toggle
+                .setValue(SettingsData.clipboardSettings.includeHtml)
+                .onChange(async value => {
+                    SettingsData.clipboardSettings.includeHtml = value
                     await this.saveSettings()
                 }))
     }
