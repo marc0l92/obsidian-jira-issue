@@ -19,6 +19,7 @@ export const TestAccountOpen = {
     priority: 1,
     color: '#123456',
     use2025Api: false,
+    disableImageFetch: false,
     cache: kEmptyAccountCache,
 }
 
@@ -31,5 +32,6 @@ export const TestAccountBasic = {
     priority: 2,
     color: '#789012',
     use2025Api: false,
+    disableImageFetch: false,
     cache: kEmptyAccountCache,
 }
