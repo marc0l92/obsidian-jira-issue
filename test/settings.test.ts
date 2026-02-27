@@ -20,11 +20,14 @@ const StoredSettings = {
         use2025Api: false,
     }],
     apiBasePath: 'apiBasePathVal',
+    autoSyncIntervalMinutes: 30,
     cache: {
         columns: ['column1', 'column2']
     },
     cacheTime: 'cacheTimeVal',
     colorSchema: EColorSchema.LIGHT,
+    enableAutoSync: false,
+    enableOfflineMode: false,
     inlineIssuePrefix: 'inlineIssuePrefixVal',
     inlineIssueUrlToTag: true,
     logImagesFetch: false,
