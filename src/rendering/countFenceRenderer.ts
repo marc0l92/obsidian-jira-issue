@@ -18,6 +18,8 @@ function renderSearchCount(el: HTMLElement, searchResults: IJiraSearchResults, s
 export const CountFenceRenderer = async (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> => {
     // console.log(`Search query: ${source}`)
     const searchView = SearchView.fromString(source)
+
+    // 1. Synchronous RAM cache check (fast path)
     const cachedSearchResults = ObjectsCache.get(searchView.getCacheKey())
     if (cachedSearchResults) {
         if (cachedSearchResults.isError) {
@@ -26,13 +28,30 @@ export const CountFenceRenderer = async (source: string, el: HTMLElement, ctx: M
             renderSearchCount(el, (cachedSearchResults.data as IJiraSearchResults), searchView)
         }
     } else {
-        RC.renderLoadingItem('Loading...')
-        JiraClient.getSearchResults(searchView.query, { limit: 1 }).then(newSearchResults => {
-            const searchResults = ObjectsCache.add(searchView.getCacheKey(), newSearchResults).data as IJiraSearchResults
-            renderSearchCount(el, searchResults, searchView)
-        }).catch(err => {
-            ObjectsCache.add(searchView.getCacheKey(), err, true)
-            RC.renderSearchError(el, err, searchView)
-        })
+        // 2. Show loading first, then try offline or network
+        el.replaceChildren(RC.renderLoadingItem('Loading...'))
+
+        const offlineItem = await ObjectsCache.getSearchWithOfflineFallback(searchView.getCacheKey())
+        if (offlineItem && !offlineItem.isError) {
+            renderSearchCount(el, (offlineItem.data as IJiraSearchResults), searchView)
+            if (offlineItem.isOffline) {
+                el.appendChild(RC.renderOfflineIndicator(offlineItem.updateTime))
+            }
+            // Also try to refresh from network in background
+            JiraClient.getSearchResults(searchView.query, { limit: 1 }).then(newSearchResults => {
+                const searchResults = ObjectsCache.addSearchResults(searchView.getCacheKey(), newSearchResults).data as IJiraSearchResults
+                renderSearchCount(el, searchResults, searchView)
+                RC.renderSyncedIndicator(el)
+            }).catch(() => { /* keep offline data */ })
+        } else {
+            // No offline data, fetch from network
+            JiraClient.getSearchResults(searchView.query, { limit: 1 }).then(newSearchResults => {
+                const searchResults = ObjectsCache.addSearchResults(searchView.getCacheKey(), newSearchResults).data as IJiraSearchResults
+                renderSearchCount(el, searchResults, searchView)
+            }).catch(err => {
+                ObjectsCache.addSearchResults(searchView.getCacheKey(), err, true)
+                RC.renderSearchError(el, err, searchView)
+            })
+        }
     }
 }

@@ -117,6 +117,7 @@ export const SearchFenceRenderer = async (source: string, rootEl: HTMLElement, c
     try {
         const searchView = SearchView.fromString(source)
 
+        // 1. Synchronous RAM cache check (fast path)
         const cachedSearchResults = ObjectsCache.get(searchView.getCacheKey())
         if (cachedSearchResults) {
             if (cachedSearchResults.isError) {
@@ -125,17 +126,36 @@ export const SearchFenceRenderer = async (source: string, rootEl: HTMLElement, c
                 await renderSearchResults(rootEl, searchView, cachedSearchResults.data as IJiraSearchResults)
             }
         } else {
-            // console.log(`Search results not available in the cache`)
-            RC.renderLoadingItem('Loading...')
-            JiraClient.getSearchResults(searchView.query, { limit: searchView.limit || SettingsData.searchResultsLimit, account: searchView.account })
-                .then(newSearchResults => {
-                    searchView.account = newSearchResults.account
-                    const searchResults = ObjectsCache.add(searchView.getCacheKey(), newSearchResults).data as IJiraSearchResults
-                    renderSearchResults(rootEl, searchView, searchResults)
-                }).catch(err => {
-                    ObjectsCache.add(searchView.getCacheKey(), err, true)
-                    RC.renderSearchError(rootEl, err, searchView)
-                })
+            // 2. Show loading first, then try offline or network
+            rootEl.replaceChildren(RC.renderLoadingItem('Loading...'))
+
+            // Try offline fallback first
+            const offlineItem = await ObjectsCache.getSearchWithOfflineFallback(searchView.getCacheKey())
+            if (offlineItem && !offlineItem.isError) {
+                await renderSearchResults(rootEl, searchView, offlineItem.data as IJiraSearchResults)
+                if (offlineItem.isOffline) {
+                    rootEl.appendChild(RC.renderOfflineIndicator(offlineItem.updateTime))
+                }
+                // Also try to refresh from network in background
+                JiraClient.getSearchResults(searchView.query, { limit: searchView.limit || SettingsData.searchResultsLimit, account: searchView.account })
+                    .then(newSearchResults => {
+                        searchView.account = newSearchResults.account
+                        const searchResults = ObjectsCache.addSearchResults(searchView.getCacheKey(), newSearchResults).data as IJiraSearchResults
+                        renderSearchResults(rootEl, searchView, searchResults)
+                            .then(() => RC.renderSyncedIndicator(rootEl))
+                    }).catch(() => { /* keep offline data */ })
+            } else {
+                // No offline data, fetch from network
+                JiraClient.getSearchResults(searchView.query, { limit: searchView.limit || SettingsData.searchResultsLimit, account: searchView.account })
+                    .then(newSearchResults => {
+                        searchView.account = newSearchResults.account
+                        const searchResults = ObjectsCache.addSearchResults(searchView.getCacheKey(), newSearchResults).data as IJiraSearchResults
+                        renderSearchResults(rootEl, searchView, searchResults)
+                    }).catch(err => {
+                        ObjectsCache.addSearchResults(searchView.getCacheKey(), err, true)
+                        RC.renderSearchError(rootEl, err, searchView)
+                    })
+            }
         }
     } catch (err) {
         RC.renderSearchError(rootEl, err, null)

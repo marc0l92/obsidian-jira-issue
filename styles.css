@@ -526,3 +526,62 @@ svg.svg-icon.jira-issue-hidden {
     stroke: none;
     fill: currentColor;
 }
+
+/* Offline indicator */
+.ji-offline-indicator {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    margin-top: 4px;
+    font-size: 0.75em;
+    color: var(--text-muted);
+    background-color: var(--background-secondary);
+    border-radius: 4px;
+    border-left: 3px solid #f0ad4e;
+    width: fit-content;
+}
+
+.ji-offline-icon {
+    font-size: 0.9em;
+}
+
+.ji-offline-text {
+    font-style: italic;
+    opacity: 0.85;
+}
+
+.ji-offline-stats-container {
+    margin-top: 4px;
+    padding: 4px 0;
+}
+
+/* Synced indicator */
+.ji-synced-indicator {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    margin-top: 4px;
+    font-size: 0.75em;
+    color: var(--text-muted);
+    background-color: var(--background-secondary);
+    border-radius: 4px;
+    border-left: 3px solid #48c78e;
+    width: fit-content;
+    opacity: 1;
+    transition: opacity 0.5s ease;
+}
+
+.ji-synced-indicator.ji-synced-fade-out {
+    opacity: 0;
+}
+
+.ji-synced-icon {
+    font-size: 0.9em;
+}
+
+.ji-synced-text {
+    font-style: italic;
+    opacity: 0.85;
+}

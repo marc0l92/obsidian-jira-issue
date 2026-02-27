@@ -3,6 +3,8 @@ import JiraClient from './client/jiraClient'
 import { COLOR_SCHEMA_DESCRIPTION, EAuthenticationTypes, EColorSchema, ESearchColumnsTypes, IJiraIssueAccountSettings, IJiraIssueSettings, SEARCH_COLUMNS_DESCRIPTION } from './interfaces/settingsInterfaces'
 import JiraIssuePlugin from './main'
 import { getRandomHexColor } from './utils'
+import OfflineStore from './offlineStore'
+import SyncManager from './syncManager'
 
 const AUTHENTICATION_TYPE_DESCRIPTION = {
     [EAuthenticationTypes.OPEN]: 'Open',
@@ -24,6 +26,9 @@ export const DEFAULT_SETTINGS: IJiraIssueSettings = {
     inlineIssuePrefix: 'JIRA:',
     showColorBand: true,
     showJiraLink: true,
+    enableOfflineMode: false,
+    enableAutoSync: false,
+    autoSyncIntervalMinutes: 30,
     searchColumns: [
         { type: ESearchColumnsTypes.KEY, compact: false },
         { type: ESearchColumnsTypes.SUMMARY, compact: false },
@@ -613,6 +618,80 @@ export class JiraIssueSettingTab extends PluginSettingTab {
                 .onChange(async value => {
                     SettingsData.cacheTime = value
                     await this.saveSettings()
+                }))
+
+        containerEl.createEl('h3', { text: 'Offline mode' })
+        const offlineDesc = containerEl.createEl('p')
+        offlineDesc.appendText('When enabled, fetched Jira data will be saved to disk so it can be viewed even without network connectivity.')
+
+        new Setting(containerEl)
+            .setName('Enable offline mode')
+            .setDesc('Persist fetched Jira issues and search results for offline access.')
+            .addToggle(toggle => toggle
+                .setValue(SettingsData.enableOfflineMode)
+                .onChange(async value => {
+                    SettingsData.enableOfflineMode = value
+                    await this.saveSettings()
+                }))
+
+        new Setting(containerEl)
+            .setName('Clear offline cache')
+            .setDesc('Remove all cached offline data.')
+            .addButton(button => button
+                .setButtonText('Clear')
+                .setWarning()
+                .onClick(async () => {
+                    await OfflineStore.clear()
+                    new Notice('JiraIssue: Offline cache cleared.')
+                }))
+
+        // Show stats
+        const statsContainer = containerEl.createDiv({ cls: 'ji-offline-stats-container' })
+        OfflineStore.getStats().then(stats => {
+            statsContainer.createEl('p', {
+                text: `Offline cache: ${stats.issueCount} issue(s), ${stats.searchCount} search(es). Last sync: ${stats.lastFullSync || 'never'}`,
+                cls: 'setting-item-description',
+            })
+        })
+
+        containerEl.createEl('h3', { text: 'Auto-sync' })
+        const autoSyncDesc = containerEl.createEl('p')
+        autoSyncDesc.appendText('Periodically scan all vault notes for Jira issue keys and fetch fresh data in the background. Requires offline mode to be enabled.')
+
+        new Setting(containerEl)
+            .setName('Enable auto-sync')
+            .setDesc('Automatically sync all Jira issues found in vault on a timer.')
+            .addToggle(toggle => toggle
+                .setValue(SettingsData.enableAutoSync)
+                .onChange(async value => {
+                    SettingsData.enableAutoSync = value
+                    await this.saveSettings()
+                    SyncManager.restart()
+                }))
+
+        new Setting(containerEl)
+            .setName('Sync interval (minutes)')
+            .setDesc('How often to run auto-sync. Minimum 1 minute.')
+            .addText(text => text
+                .setPlaceholder('30')
+                .setValue(String(SettingsData.autoSyncIntervalMinutes))
+                .onChange(async value => {
+                    const num = parseInt(value, 10)
+                    if (!isNaN(num) && num >= 1) {
+                        SettingsData.autoSyncIntervalMinutes = num
+                        await this.saveSettings()
+                        SyncManager.restart()
+                    }
+                }))
+
+        new Setting(containerEl)
+            .setName('Sync now')
+            .setDesc('Run a full vault sync immediately.')
+            .addButton(button => button
+                .setButtonText('Sync now')
+                .setCta()
+                .onClick(async () => {
+                    await SyncManager.syncNow()
                 }))
 
         containerEl.createEl('h3', { text: 'Troubleshooting' })
