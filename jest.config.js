@@ -10,5 +10,8 @@ module.exports = {
     'node_modules',
     'src',
     'test',
-  ]
+  ],
+  moduleNameMapper: {
+    '^escape-string-regexp$': '<rootDir>/__mocks__/escape-string-regexp.js',
+  },
 }

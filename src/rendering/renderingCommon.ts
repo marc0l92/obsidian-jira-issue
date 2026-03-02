@@ -5,6 +5,8 @@ import { ObsidianApp } from "../main"
 import { SearchView } from "../searchView"
 import { SettingsData } from "../settings"
 
+const moment = require('moment')
+
 export const JIRA_STATUS_COLOR_MAP: Record<string, string> = {
     'blue-gray': 'is-info',
     'yellow': 'is-warning',
@@ -138,5 +140,36 @@ export default {
         if (SettingsData.showColorBand) {
             createSpan({ cls: `ji-tag ${this.getTheme()} ji-band`, attr: { style: `background-color: ${account.color}` }, title: account.alias, parent: parent })
         }
+    },
+
+    renderOfflineIndicator(savedAt: number): HTMLElement {
+        const indicator = createDiv({ cls: 'ji-offline-indicator' })
+        const icon = createSpan({ cls: 'ji-offline-icon', text: '📦', parent: indicator })
+        icon.title = 'Offline data'
+        createSpan({
+            cls: 'ji-offline-text',
+            text: `Offline · saved ${moment(savedAt).format('lll')}`,
+            parent: indicator,
+        })
+        return indicator
+    },
+
+    renderSyncedIndicator(parent: HTMLElement, autoHideMs = 4000): HTMLElement {
+        const indicator = createDiv({ cls: 'ji-synced-indicator' })
+        createSpan({ cls: 'ji-synced-icon', text: '✅', parent: indicator })
+        createSpan({
+            cls: 'ji-synced-text',
+            text: `Synced · ${moment().format('LT')}`,
+            parent: indicator,
+        })
+        parent.appendChild(indicator)
+        // Auto-hide after a few seconds
+        if (autoHideMs > 0) {
+            setTimeout(() => {
+                indicator.addClass('ji-synced-fade-out')
+                setTimeout(() => indicator.remove(), 500)
+            }, autoHideMs)
+        }
+        return indicator
     },
 }

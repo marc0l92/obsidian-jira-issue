@@ -38,6 +38,9 @@ export interface IJiraIssueSettings {
     logImagesFetch: boolean
     showColorBand: boolean
     showJiraLink: boolean
+    enableOfflineMode: boolean
+    enableAutoSync: boolean
+    autoSyncIntervalMinutes: number
 
     // Legacy credentials
     host?: string
@@ -155,4 +158,29 @@ export interface ISearchColumn {
     type: ESearchColumnsTypes
     compact: boolean
     extra?: string
+}
+
+// Offline mode interfaces
+export interface IOfflineCacheEntry<T> {
+    data: T
+    savedAt: number
+    source: 'online' | 'offline'
+}
+
+export interface IOfflineSearchEntry {
+    data: {
+        issueKeys: string[]
+        total: number
+        isLast?: boolean
+        account?: { alias: string, host: string }
+    }
+    savedAt: number
+    source: 'online' | 'offline'
+}
+
+export interface IOfflineStore {
+    version?: number
+    issues: Record<string, IOfflineCacheEntry<any>>
+    searchResults: Record<string, IOfflineSearchEntry>
+    lastFullSync: number | null
 }

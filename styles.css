@@ -526,3 +526,206 @@ svg.svg-icon.jira-issue-hidden {
     stroke: none;
     fill: currentColor;
 }
+
+/* Offline indicator */
+.ji-offline-indicator {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    margin-top: 4px;
+    font-size: 0.75em;
+    color: var(--text-muted);
+    background-color: var(--background-secondary);
+    border-radius: 4px;
+    border-left: 3px solid #f0ad4e;
+    width: fit-content;
+}
+
+.ji-offline-icon {
+    font-size: 0.9em;
+}
+
+.ji-offline-text {
+    font-style: italic;
+    opacity: 0.85;
+}
+
+.ji-offline-stats-container {
+    margin-top: 4px;
+    padding: 4px 0;
+}
+
+/* Synced indicator */
+.ji-synced-indicator {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    margin-top: 4px;
+    font-size: 0.75em;
+    color: var(--text-muted);
+    background-color: var(--background-secondary);
+    border-radius: 4px;
+    border-left: 3px solid #48c78e;
+    width: fit-content;
+    opacity: 1;
+    transition: opacity 0.5s ease;
+}
+
+.ji-synced-indicator.ji-synced-fade-out {
+    opacity: 0;
+}
+
+.ji-synced-icon {
+    font-size: 0.9em;
+}
+
+.ji-synced-text {
+    font-style: italic;
+    opacity: 0.85;
+}
+
+/* Snapshot indicator */
+.ji-snapshot-indicator {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    margin-top: 4px;
+    font-size: 0.75em;
+    color: var(--text-muted);
+    background-color: var(--background-secondary);
+    border-radius: 4px;
+    border-left: 3px solid #9b59b6;
+    width: fit-content;
+}
+
+.ji-snapshot-icon {
+    font-size: 0.9em;
+}
+
+.ji-snapshot-text {
+    font-style: italic;
+    opacity: 0.85;
+}
+
+/* Snapshot refresh button */
+.ji-snapshot-refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin-left: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.7;
+    transition: opacity 0.2s, color 0.2s, background-color 0.2s;
+}
+
+.ji-snapshot-refresh-btn:hover {
+    opacity: 1;
+    color: var(--interactive-accent);
+    background-color: var(--background-modifier-hover);
+}
+
+.ji-snapshot-refresh-btn .svg-icon {
+    width: 14px;
+    height: 14px;
+}
+
+@keyframes ji-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.ji-snapshot-refresh-btn.is-spinning .svg-icon {
+    animation: ji-spin 0.8s linear infinite;
+}
+
+/* Snapshot card details */
+.ji-snapshot-card {
+    margin-bottom: 4px;
+}
+
+.ji-snapshot-details {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 12px;
+    padding: 4px 8px;
+    margin-top: 2px;
+    font-size: 0.85em;
+    background-color: var(--background-secondary);
+    border-radius: 4px;
+    border-left: 3px solid #9b59b6;
+}
+
+.ji-snapshot-detail-row {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    padding: 1px 0;
+}
+
+.ji-snapshot-detail-label {
+    font-weight: 600;
+    color: var(--text-muted);
+    white-space: nowrap;
+    min-width: 70px;
+}
+
+.ji-snapshot-detail-label::after {
+    content: ':';
+}
+
+.ji-snapshot-detail-value {
+    color: var(--text-normal);
+}
+
+.ji-snapshot-description-block {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.ji-snapshot-description {
+    white-space: pre-wrap;
+    font-size: 0.95em;
+    opacity: 0.9;
+    padding: 4px 8px;
+    background-color: var(--background-primary);
+    border-radius: 4px;
+    line-height: 1.5;
+}
+
+/* Snapshot field selection grid in modals */
+.ji-snapshot-fields-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 4px 16px;
+    margin: 8px 0 12px;
+}
+
+.ji-snapshot-field-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ji-snapshot-field-row input[type="checkbox"] {
+    margin: 0;
+}
+
+.ji-snapshot-field-row label {
+    cursor: pointer;
+    font-size: 0.9em;
+}

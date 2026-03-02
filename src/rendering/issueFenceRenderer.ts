@@ -43,7 +43,7 @@ export const IssueFenceRenderer = async (source: string, el: HTMLElement, ctx: M
     for (const line of source.split('\n')) {
         const issueKey = getIssueKey(line)
         if (issueKey) {
-            // console.log(`Issue found: ${issueKey}`)
+            // 1. Synchronous RAM cache check (fast path)
             const cachedIssue = ObjectsCache.get(issueKey)
             if (cachedIssue) {
                 if (cachedIssue.isError) {
@@ -52,16 +52,39 @@ export const IssueFenceRenderer = async (source: string, el: HTMLElement, ctx: M
                     renderedItems[issueKey] = RC.renderIssue(cachedIssue.data as IJiraIssue)
                 }
             } else {
-                // console.log(`Issue not available in the cache`)
+                // 2. Show loading, then try offline fallback or fetch from network
                 renderedItems[issueKey] = RC.renderLoadingItem(issueKey)
-                JiraClient.getIssue(issueKey).then(newIssue => {
-                    const issue = ObjectsCache.add(issueKey, newIssue).data as IJiraIssue
-                    renderedItems[issueKey] = RC.renderIssue(issue)
-                    updateRenderedIssues(el, renderedItems)
-                }).catch(err => {
-                    ObjectsCache.add(issueKey, err, true)
-                    renderedItems[issueKey] = RC.renderIssueError(issueKey, err)
-                    updateRenderedIssues(el, renderedItems)
+                // Try offline store first, then network
+                ObjectsCache.getWithOfflineFallback(issueKey).then(offlineItem => {
+                    if (offlineItem && !offlineItem.isError) {
+                        const wrapper = createDiv()
+                        wrapper.appendChild(RC.renderIssue(offlineItem.data as IJiraIssue))
+                        if (offlineItem.isOffline) {
+                            wrapper.appendChild(RC.renderOfflineIndicator(offlineItem.updateTime))
+                        }
+                        renderedItems[issueKey] = wrapper
+                        updateRenderedIssues(el, renderedItems)
+                        // Also try to refresh from network in background
+                        JiraClient.getIssue(issueKey).then(newIssue => {
+                            const issue = ObjectsCache.add(issueKey, newIssue).data as IJiraIssue
+                            const syncedWrapper = createDiv()
+                            syncedWrapper.appendChild(RC.renderIssue(issue))
+                            renderedItems[issueKey] = syncedWrapper
+                            updateRenderedIssues(el, renderedItems)
+                            RC.renderSyncedIndicator(syncedWrapper)
+                        }).catch(() => { /* keep offline data */ })
+                    } else {
+                        // No offline data, fetch from network
+                        JiraClient.getIssue(issueKey).then(newIssue => {
+                            const issue = ObjectsCache.add(issueKey, newIssue).data as IJiraIssue
+                            renderedItems[issueKey] = RC.renderIssue(issue)
+                            updateRenderedIssues(el, renderedItems)
+                        }).catch(err => {
+                            ObjectsCache.add(issueKey, err, true)
+                            renderedItems[issueKey] = RC.renderIssueError(issueKey, err)
+                            updateRenderedIssues(el, renderedItems)
+                        })
+                    }
                 })
             }
         }
