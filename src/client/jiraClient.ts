@@ -85,12 +85,20 @@ function buildHeaders(account: IJiraIssueAccountSettings): Record<string, string
     return requestHeaders
 }
 
+function getContentType(response: RequestUrlResponse): string | undefined {
+    if (!response.headers) return undefined
+    const key = Object.keys(response.headers).find(k => k.toLowerCase() === 'content-type')
+    return key ? response.headers[key] : undefined
+}
+
 function isJsonResponse(response: RequestUrlResponse): boolean {
-    return response.headers && response.headers['content-type'] && response.headers['content-type'].includes('json') && response.json !== undefined
+    const ct = getContentType(response)
+    return ct !== undefined && ct.includes('json') && response.json !== undefined
 }
 
 function isTextResponse(response: RequestUrlResponse): boolean {
-    return response.headers && response.headers['content-type'] && response.headers['content-type'].includes('text') && response.text !== undefined
+    const ct = getContentType(response)
+    return ct !== undefined && ct.includes('text') && response.text !== undefined
 }
 
 async function sendRequest(requestOptions: RequestOptions): Promise<any> {
