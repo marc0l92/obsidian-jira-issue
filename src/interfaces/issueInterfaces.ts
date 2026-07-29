@@ -73,6 +73,30 @@ export interface IJiraIssue {
         worklog: {
             worklogs: IJiraWorklog[]
         }
+        parent?: {
+            id?: string
+            key?: string
+            fields?: {
+                summary?: string
+                issuetype?: {
+                    name?: string
+                    subtask?: boolean
+                    hierarchyLevel?: number
+                }
+                parent?: {
+                    id?: string
+                    key?: string
+                    fields?: {
+                        summary?: string
+                        issuetype?: {
+                            name?: string
+                            subtask?: boolean
+                            hierarchyLevel?: number
+                        }
+                    }
+                }
+            }
+        }
         [k: string]: any
     }
     account: IJiraIssueAccountSettings

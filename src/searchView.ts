@@ -59,7 +59,9 @@ export class SearchView {
                                 if (column.startsWith('$')) {
                                     columnExtra = column.slice(1)
                                     column = ESearchColumnsTypes.CUSTOM_FIELD
-                                    if (SettingsData.cache.columns.indexOf(columnExtra.toUpperCase()) === -1) {
+                                    const isVirtualEpicField = ['EPIC NAME', 'EPIC LINK', 'EPIC_NAME', 'EPIC_LINK'].includes(columnExtra.toUpperCase())
+                                    const isVirtualParentField = ['PARENT', 'PARENT LINK', 'PARENT_LINK', 'PARENT NAME', 'PARENT_NAME'].includes(columnExtra.toUpperCase())
+                                    if (!isVirtualEpicField && !isVirtualParentField && SettingsData.cache.columns.indexOf(columnExtra.toUpperCase()) === -1) {
                                         throw new Error(`Custom field ${columnExtra} not found`)
                                     }
                                 }
